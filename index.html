@@ -1,1 +1,535 @@
 
+
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+
+<meta charset="UTF-8">
+
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+
+<title>Neon Rivals</title>
+
+<style>
+
+*{box-sizing:border-box}
+
+body{margin:0;overflow:hidden;background:#080d20;color:white;font-family:Arial,sans-serif;touch-action:none}
+
+canvas{display:block}
+
+#hud{position:absolute;top:12px;width:100%;display:flex;justify-content:space-between;padding:10px;pointer-events:none}
+
+.score{padding:12px 20px;background:#14264c;border-radius:12px;font-weight:bold}
+
+#blue{color:#50dfff}#orange{color:#ffad52}
+
+#menu{position:absolute;top:30%;left:50%;transform:translateX(-50%);text-align:center;background:#101b39ed;padding:25px;border-radius:20px;width:85%;max-width:380px}
+
+button{border:0;border-radius:12px;padding:12px;background:#168bd5;color:white;font-weight:bold;font-size:16px}
+
+#controls{position:absolute;bottom:15px;width:100%;display:flex;justify-content:space-between;padding:10px}
+
+.pad{display:grid;grid-template-columns:repeat(3,48px);gap:5px}
+
+.pad button{height:48px;padding:0;background:#17345dcc;border:1px solid #ffffff55}
+
+.jump{font-size:11px}
+
+</style>
+
+</head>
+
+<body>
+
+<div id="hud">
+
+ <div class="score" id="blue">BLUE: 0</div>
+
+ <div class="score" id="orange">ORANGE: 0</div>
+
+</div>
+
+<div id="menu">
+
+ <h1>NEON RIVALS</h1>
+
+ <p>Knock your opponent off the arena!</p>
+
+ <p>First to 3 points wins.</p>
+
+ <button onclick="startGame()">START GAME</button>
+
+</div>
+
+<div id="controls">
+
+ <div class="pad">
+
+  <button data-p="0" data-d="up" style="grid-column:2">▲</button>
+
+  <button data-p="0" data-d="left">◀</button>
+
+  <button data-p="0" data-d="down">▼</button>
+
+  <button data-p="0" data-d="right">▶</button>
+
+  <button class="jump" data-p="0" data-d="jump">JUMP</button>
+
+ </div>
+
+ <div class="pad">
+
+  <button data-p="1" data-d="up" style="grid-column:2">▲</button>
+
+  <button data-p="1" data-d="left">◀</button>
+
+  <button data-p="1" data-d="down">▼</button>
+
+  <button data-p="1" data-d="right">▶</button>
+
+  <button class="jump" data-p="1" data-d="jump">JUMP</button>
+
+ </div>
+
+</div>
+
+<script type="importmap">
+
+{"imports":{"three":"https://unpkg.com/three@0.160.0/build/three.module.js"}}
+
+</script>
+
+<script type="module">
+
+import * as THREE from 'three';
+
+const scene=new THREE.Scene();
+
+scene.background=new THREE.Color(0x080d20);
+
+scene.fog=new THREE.Fog(0x080d20,20,45);
+
+const camera=new THREE.PerspectiveCamera(50,innerWidth/innerHeight,.1,100);
+
+camera.position.set(0,14,21);
+
+camera.lookAt(0,0,0);
+
+const renderer=new THREE.WebGLRenderer({antialias:true});
+
+renderer.setSize(innerWidth,innerHeight);
+
+renderer.setPixelRatio(Math.min(devicePixelRatio,2));
+
+renderer.shadowMap.enabled=true;
+
+document.body.appendChild(renderer.domElement);
+
+scene.add(new THREE.HemisphereLight(0xffffff,0x263050,2));
+
+const light=new THREE.DirectionalLight(0xffffff,3);
+
+light.position.set(-5,12,8);
+
+light.castShadow=true;
+
+scene.add(light);
+
+const floor=new THREE.Mesh(
+
+ new THREE.CylinderGeometry(7.5,8,0.5,8),
+
+ new THREE.MeshStandardMaterial({color:0x263c63,metalness:.4,roughness:.5})
+
+);
+
+floor.position.y=-.3;
+
+floor.receiveShadow=true;
+
+scene.add(floor);
+
+const ring=new THREE.Mesh(
+
+ new THREE.TorusGeometry(7.4,.08,8,8),
+
+ new THREE.MeshBasicMaterial({color:0x18cfff})
+
+);
+
+ring.rotation.x=Math.PI/2;
+
+ring.position.y=.05;
+
+scene.add(ring);
+
+function player(color,x,z){
+
+ const group=new THREE.Group();
+
+ const material=new THREE.MeshStandardMaterial({
+
+  color,metalness:.2,roughness:.3
+
+ });
+
+ const body=new THREE.Mesh(
+
+  new THREE.CapsuleGeometry(.48,.75,5,12),material
+
+ );
+
+ body.position.y=.9;
+
+ body.castShadow=true;
+
+ group.add(body);
+
+ const visor=new THREE.Mesh(
+
+  new THREE.SphereGeometry(.3,16,12),
+
+  new THREE.MeshStandardMaterial({color:0xffffff,emissive:color})
+
+ );
+
+ visor.scale.set(1,.5,.4);
+
+ visor.position.set(0,1.15,.35);
+
+ group.add(visor);
+
+ group.position.set(x,0,z);
+
+ scene.add(group);
+
+ return {
+
+  group,x,z,vx:0,vz:0,vy:0,
+
+  grounded:true,alive:true
+
+ };
+
+}
+
+const players=[
+
+ player(0x16bfff,-3,0),
+
+ player(0xff982e,3,0)
+
+];
+
+const input=[
+
+ {up:false,down:false,left:false,right:false,jump:false},
+
+ {up:false,down:false,left:false,right:false,jump:false}
+
+];
+
+document.querySelectorAll('[data-p]').forEach(button=>{
+
+ const p=+button.dataset.p;
+
+ const d=button.dataset.d;
+
+ button.addEventListener('pointerdown',e=>{
+
+  e.preventDefault();
+
+  input[p][d]=true;
+
+ });
+
+ const release=e=>{
+
+  e.preventDefault();
+
+  input[p][d]=false;
+
+ };
+
+ button.addEventListener('pointerup',release);
+
+ button.addEventListener('pointercancel',release);
+
+ button.addEventListener('lostpointercapture',release);
+
+});
+
+const keys={};
+
+addEventListener('keydown',e=>keys[e.key.toLowerCase()]=true);
+
+addEventListener('keyup',e=>keys[e.key.toLowerCase()]=false);
+
+function controls(i){
+
+ if(i===0)return {
+
+  up:input[0].up||keys.w,
+
+  down:input[0].down||keys.s,
+
+  left:input[0].left||keys.a,
+
+  right:input[0].right||keys.d,
+
+  jump:input[0].jump||keys[' ']
+
+ };
+
+ return {
+
+  up:input[1].up||keys.arrowup,
+
+  down:input[1].down||keys.arrowdown,
+
+  left:input[1].left||keys.arrowleft,
+
+  right:input[1].right||keys.arrowright,
+
+  jump:input[1].jump||keys.enter
+
+ };
+
+}
+
+let scores=[0,0];
+
+let running=false;
+
+let roundOver=false;
+
+let timer=0;
+
+function updateScore(){
+
+ document.getElementById('blue').textContent='BLUE: '+scores[0];
+
+ document.getElementById('orange').textContent='ORANGE: '+scores[1];
+
+}
+
+function reset(){
+
+ players.forEach((p,i)=>{
+
+  p.x=i===0?-3:3;
+
+  p.z=0;
+
+  p.vx=p.vz=p.vy=0;
+
+  p.grounded=true;
+
+  p.alive=true;
+
+  p.group.visible=true;
+
+  p.group.position.set(p.x,0,0);
+
+ });
+
+ roundOver=false;
+
+}
+
+window.startGame=function(){
+
+ scores=[0,0];
+
+ updateScore();
+
+ reset();
+
+ running=true;
+
+ document.getElementById('menu').style.display='none';
+
+};
+
+function score(loser){
+
+ if(roundOver)return;
+
+ roundOver=true;
+
+ players[loser].alive=false;
+
+ scores[1-loser]++;
+
+ updateScore();
+
+ if(scores[1-loser]>=3){
+
+  running=false;
+
+  const winner=loser===0?'ORANGE':'BLUE';
+
+  document.getElementById('menu').innerHTML=
+
+   `<h1>${winner} WINS!</h1><p>Play another match?</p><button onclick="startGame()">PLAY AGAIN</button>`;
+
+  document.getElementById('menu').style.display='block';
+
+ }else{
+
+  timer=1.5;
+
+ }
+
+}
+
+const clock=new THREE.Clock();
+
+function animate(){
+
+ requestAnimationFrame(animate);
+
+ const dt=Math.min(clock.getDelta(),.035);
+
+ if(running&&!roundOver){
+
+  players.forEach((p,i)=>{
+
+   if(!p.alive)return;
+
+   const c=controls(i);
+
+   let dx=Number(c.right)-Number(c.left);
+
+   let dz=Number(c.down)-Number(c.up);
+
+   const length=Math.hypot(dx,dz)||1;
+
+   dx/=length;dz/=length;
+
+   p.vx+=dx*22*dt;
+
+   p.vz+=dz*22*dt;
+
+   p.vx*=Math.pow(.84,dt*60);
+
+   p.vz*=Math.pow(.84,dt*60);
+
+   const speed=Math.hypot(p.vx,p.vz);
+
+   if(speed>5.8){
+
+    p.vx=p.vx/speed*5.8;
+
+    p.vz=p.vz/speed*5.8;
+
+   }
+
+   if(c.jump&&p.grounded){
+
+    p.vy=8;
+
+    p.grounded=false;
+
+   }
+
+   p.vy-=19*dt;
+
+   p.x+=p.vx*dt;
+
+   p.z+=p.vz*dt;
+
+   p.group.position.x=p.x;
+
+   p.group.position.z=p.z;
+
+   p.group.position.y+=p.vy*dt;
+
+   if(p.group.position.y<=0){
+
+    p.group.position.y=0;
+
+    p.vy=0;
+
+    p.grounded=true;
+
+   }
+
+   if(Math.hypot(p.x,p.z)>7.5||p.group.position.y < -2){
+
+    score(i);
+
+   }
+
+  });
+
+  const a=players[0],b=players[1];
+
+  if(a.alive&&b.alive){
+
+   const dx=b.x-a.x,dz=b.z-a.z;
+
+   const dist=Math.hypot(dx,dz);
+
+   if(dist<1.1&&dist>.001){
+
+    const push=7.5*dt;
+
+    a.vx-=dx/dist*push;
+
+    a.vz-=dz/dist*push;
+
+    b.vx+=dx/dist*push;
+
+    b.vz+=dz/dist*push;
+
+   }
+
+  }
+
+ }
+
+ if(running&&roundOver){
+
+  timer-=dt;
+
+  if(timer<=0)reset();
+
+ }
+
+ ring.rotation.z+=dt*.08;
+
+ renderer.render(scene,camera);
+
+}
+
+animate();
+
+function resize(){
+
+ camera.aspect=innerWidth/innerHeight;
+
+ camera.position.y=innerWidth<700?15:14;
+
+ camera.position.z=innerWidth<700?23:21;
+
+ camera.lookAt(0,0,0);
+
+ camera.updateProjectionMatrix();
+
+ renderer.setSize(innerWidth,innerHeight);
+
+}
+
+addEventListener('resize',resize);
+
+resize();
+
+</script>
+
+</body>
+
+</html>
